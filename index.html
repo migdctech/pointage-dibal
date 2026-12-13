@@ -1,4 +1,4 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="fr">
 <head>
 <meta charset="utf-8">
@@ -12,7 +12,7 @@
 main{width:100%;max-width:760px;margin:0 auto;padding:8px 9px 14px}
 .day{margin:0 0 8px}.dayhead{display:flex;align-items:baseline;gap:8px;min-width:0;padding:5px 1px 6px;border-bottom:1px solid var(--line);white-space:nowrap;overflow:hidden}
 .daydate{color:var(--red);font-size:13px;font-weight:800;text-transform:uppercase;overflow:hidden;text-overflow:ellipsis}.daytotal{font-size:15px;font-weight:800;color:#167044;white-space:nowrap}
-.columns,.entry{display:grid;grid-template-columns:45px minmax(58px,.9fr) minmax(35px,1fr) 35px 52px;gap:4px;align-items:center}
+.columns,.entry{display:grid;grid-template-columns:39px minmax(0,1fr) minmax(0,1fr) 32px;gap:3px;align-items:center}
 .columns{padding:5px 1px 3px;color:var(--muted);font-size:9px;font-weight:700;text-transform:uppercase}
 .entry{min-height:34px;padding:3px 1px;border-bottom:1px solid #f0f1f3;font-size:11px}
 .time{font-weight:700;font-variant-numeric:tabular-nums}.action{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.client{color:#475467;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.duration{text-align:right;font-size:10px;color:#475467;font-variant-numeric:tabular-nums}
@@ -20,17 +20,63 @@ main{width:100%;max-width:760px;margin:0 auto;padding:8px 9px 14px}
 .bottom{position:fixed;left:0;right:0;bottom:0;display:flex;justify-content:space-between;align-items:center;padding:9px 14px calc(9px + env(safe-area-inset-bottom));background:rgba(255,255,255,.97);border-top:1px solid var(--line);z-index:10}
 .round{width:48px;height:48px;border:0;border-radius:50%;display:grid;place-items:center;background:#172b4d;color:#fff;box-shadow:0 2px 8px #172b4d24}.round svg{width:23px;height:23px}.round.stats{background:#e9edf3;color:#172b4d}
 .hidden{display:none!important}.panel{padding:8px 2px}h2{font-size:16px;margin:4px 0 12px}label{display:block;font-size:12px;font-weight:700;color:#475467;margin:10px 0 5px}input,select,textarea{width:100%;border:1px solid #cfd6e0;border-radius:7px;padding:10px;font:inherit;background:#fff;font-size:16px}textarea{min-height:62px;resize:vertical}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.formbuttons{display:flex;gap:8px;margin-top:14px}.widebtn{width:100%;border:0;border-radius:8px;padding:11px;font-weight:700;background:#1769aa;color:#fff}.formbuttons button,.statsactions button{flex:1;border:0;border-radius:8px;padding:11px;font-weight:700;background:#e8edf3;color:#172b4d}.formbuttons .primary{background:#1769aa;color:#fff}.statrow{display:flex;justify-content:space-between;padding:10px 2px;border-bottom:1px solid var(--line);font-size:14px}.statsactions{display:flex;gap:8px;margin-top:14px}.statsactions button.primary{background:#1769aa;color:#fff}.inputclear{display:flex;gap:5px;align-items:center}.inputclear input{min-width:0;flex:1}.clearbtn{flex:0 0 38px;height:40px;border:0;border-radius:7px;background:#edf1f5;color:#475467;font-size:24px;line-height:1}.helper{font-size:11px;color:var(--muted);margin-top:4px}.checkgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.checkitem{display:flex;align-items:center;gap:8px;padding:10px;border:1px solid #cfd6e0;border-radius:8px;font-size:14px;font-weight:700}.checkitem input{width:20px;height:20px;margin:0;accent-color:#1769aa}.settingsblock{margin:12px 0}.settingsblock textarea{min-height:120px;font-size:14px}.settingsnote{font-size:12px;color:var(--muted);line-height:1.4}
-@media(max-width:360px){main{padding-left:6px;padding-right:6px}.columns,.entry{grid-template-columns:41px minmax(52px,.85fr) minmax(30px,1fr) 31px 48px;gap:3px}.entry{font-size:10px}.daydate{font-size:12px}.daytotal{font-size:14px}.iconbtn{width:21px}}
+@media(max-width:360px){main{padding-left:6px;padding-right:6px}.columns,.entry{grid-template-columns:36px minmax(0,1fr) minmax(0,1fr) 29px;gap:2px}.entry{font-size:10px}.daydate{font-size:12px}.daytotal{font-size:14px}}
+#versionBadge{position:fixed;top:5px;right:8px;z-index:1000;font-size:9px;color:#87909e;background:#f3f5f7;border-radius:8px;padding:3px 6px;pointer-events:none}
+.timebtn{border:0;background:transparent;padding:2px 0;text-align:left;font:inherit;font-weight:800;color:#1769aa;text-decoration:underline;text-underline-offset:2px;cursor:pointer}
+.entrymeta{grid-column:1/-1;display:flex;align-items:center;gap:7px;min-width:0;margin:0 0 2px 1px;font-size:9px;line-height:1.2;color:#667085}
+.categoryTag{flex:0 0 auto;font-weight:800;color:#344054;background:#edf1f5;border-radius:4px;padding:2px 4px}
+.entrycomment{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.danger{display:block;width:100%;margin-top:10px;padding:10px;border:0;border-radius:8px;background:#fff0f0;color:#b42318;font-weight:700}
+.compactEntry{
+ display:grid;
+ grid-template-columns:37px 24px minmax(38px,.85fr) minmax(35px,.8fr) minmax(25px,1fr) 31px;
+ gap:3px;
+ align-items:center;
+ min-height:30px;
+ padding:3px 1px;
+ cursor:pointer;
+ white-space:nowrap;
+ overflow:hidden;
+ font-size:10px;
+}
+.compactEntry .time,
+.compactEntry .categoryTag,
+.compactEntry .action,
+.compactEntry .client,
+.compactEntry .entrycomment,
+.compactEntry .duration{
+ min-width:0;
+ overflow:hidden;
+ text-overflow:ellipsis;
+ white-space:nowrap;
+}
+.compactEntry .categoryTag{
+ text-align:center;
+ padding:2px 1px;
+}
+.compactEntry .entrycomment{
+ color:#667085;
+ font-size:9px;
+}
+.compactEntry:active{background:#f2f5f8}
+@media(max-width:360px){
+ .compactEntry{
+  grid-template-columns:35px 22px minmax(32px,.8fr) minmax(30px,.7fr) minmax(20px,1fr) 29px;
+  gap:2px;
+  font-size:9px;
+ }
+ .compactEntry .entrycomment{font-size:8px}
+}
 </style>
 </head>
-<body>
+<body><div id="versionBadge">V5.3</div>
 <main>
 <section id="logView"><div id="list"></div></section>
 <section id="statsView" class="hidden"><div class="panel"><h2>Statistiques</h2><label for="period">PÃ©riode</label><select id="period"><option value="week">Cette semaine</option><option value="month">Ce mois</option><option value="all">Tout l'historique</option></select><div id="stats"></div><div class="statsactions"><button id="backStats">Retour</button><button id="exportBtn" class="primary">Exporter CSV</button></div><div class="statsactions"><button id="settingsBtn">Personnaliser les activitÃ©s et commentaires</button></div></div></section>
 <section id="settingsView" class="hidden"><div class="panel"><h2>Personnalisation â€” technicien</h2><p class="settingsnote">Ces rÃ©glages sont conservÃ©s sur cet appareil et associÃ©s Ã  lâ€™identifiant technicien.</p><div class="settingsblock"><label for="actionsConfig">Liste des activitÃ©s (une par ligne, ordre dâ€™affichage)</label><textarea id="actionsConfig" spellcheck="false"></textarea><p class="settingsnote">Tu peux ajouter, renommer, supprimer ou rÃ©ordonner les activitÃ©s. Les statistiques utilisent automatiquement les activitÃ©s conservÃ©es.</p><button id="saveSettings" class="primary widebtn">Enregistrer les activitÃ©s</button></div><div class="settingsblock"><label for="commentAction">Phrases prÃ©dÃ©finies par activitÃ©</label><select id="commentAction"></select><label for="commentPhrases">Une phrase par ligne</label><textarea id="commentPhrases" placeholder="Ex. ContrÃ´le effectuÃ©"></textarea><button id="saveComments" class="primary widebtn">Enregistrer les phrases</button></div><div class="formbuttons"><button id="backSettings">Retour</button></div></div></section>
-<section id="formView" class="hidden"><div class="panel"><h2 id="formTitle">Nouveau pointage</h2><form id="entryForm"><input type="hidden" id="entryId"><div class="grid2"><div><label for="date">Date</label><input id="date" type="date" required></div><div><label for="time">Heure</label><input id="time" type="time" required></div></div><label>CatÃ©gorie (plusieurs choix possibles)</label><div class="checkgrid"><label class="checkitem"><input type="checkbox" name="categorie" value="D1"> D1</label><label class="checkitem"><input type="checkbox" name="categorie" value="CAISSES"> CAISSES</label><label class="checkitem"><input type="checkbox" name="categorie" value="VP"> VP</label><label class="checkitem"><input type="checkbox" name="categorie" value="AUTRES"> AUTRES</label></div><label for="action">ActivitÃ©</label><select id="action" required><option value="TRAJET">Trajet</option><option value="TRAJET_ATELIER">Trajet vers atelier</option><option value="VP">VP</option><option value="DEPANNAGE">DÃ©pannage</option><option value="ADMIN">Admin</option><option value="AUTRE">Autre</option><option value="PAUSE">Pause</option><option value="FIN_JOURNEE">Fin de journÃ©e</option></select><label for="client">Client</label><div class="inputclear"><input id="client" list="clientOptions" placeholder="Client (facultatif)" autocomplete="off"><button type="button" class="clearbtn" id="clearClient" aria-label="Effacer le client" title="Effacer le client">Ã—</button></div><datalist id="clientOptions"></datalist><label for="comment">Commentaire</label><div class="inputclear"><input id="comment" list="commentOptions" placeholder="Commentaire (facultatif)" autocomplete="off"><button type="button" class="clearbtn" id="clearComment" aria-label="Effacer le commentaire" title="Effacer le commentaire">Ã—</button></div><datalist id="commentOptions"></datalist><div class="formbuttons"><button type="button" id="cancelBtn">Annuler</button><button class="primary" type="submit">Enregistrer</button></div></form></div></section>
+<section id="formView" class="hidden"><div class="panel"><h2 id="formTitle">Nouveau pointage</h2><form id="entryForm"><input type="hidden" id="entryId"><div class="grid2"><div><label for="date">Date</label><input id="date" type="date" required></div><div><label for="time">Heure</label><input id="time" type="time" required></div></div><label>Catégorie</label><div class="checkgrid"><label class="checkitem"><input type="radio" name="categorie" value="D1" required> D1</label><label class="checkitem"><input type="radio" name="categorie" value="RUNGIS"> RUNGIS</label></div><label for="action">ActivitÃ©</label><select id="action" required><option value="TRAJET">Trajet</option><option value="TRAJET_ATELIER">Trajet vers atelier</option><option value="VP">VP</option><option value="DEPANNAGE">DÃ©pannage</option><option value="ADMIN">Admin</option><option value="AUTRE">Autre</option><option value="PAUSE">Pause</option><option value="FIN_JOURNEE">Fin de journÃ©e</option></select><label for="client">Client</label><div class="inputclear"><input id="client" list="clientOptions" placeholder="Client (facultatif)" autocomplete="off"><button type="button" class="clearbtn" id="clearClient" aria-label="Effacer le client" title="Effacer le client">Ã—</button></div><datalist id="clientOptions"></datalist><label for="comment">Commentaire</label><div class="inputclear"><input id="comment" list="commentOptions" placeholder="Commentaire (facultatif)" autocomplete="off"><button type="button" class="clearbtn" id="clearComment" aria-label="Effacer le commentaire" title="Effacer le commentaire">Ã—</button></div><datalist id="commentOptions"></datalist><div class="formbuttons"><button type="button" id="cancelBtn">Annuler</button><button class="primary" type="submit">Enregistrer</button></div><button type="button" id="deleteEntryBtn" class="danger hidden">Supprimer ce pointage</button></form></div></section>
 </main>
 <footer class="bottom" id="bottom"><button class="round" id="addBtn" aria-label="Ajouter un pointage" title="Ajouter un pointage"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button><button class="round stats" id="statsBtn" aria-label="Statistiques" title="Statistiques"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5M4 19h17"/><path d="M8 16v-5M13 16V7M18 16v-8"/></svg></button></footer>
-<script src="app.js?v=5.2"></script>
+<script src="app.js?v=5.3"></script>
 </body></html>
 

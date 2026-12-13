@@ -5,13 +5,14 @@ const PREF_KEY="pointage_dibal_derniers_choix";
 const CONFIG_KEY="pointage_dibal_config_";
 const DEFAULT_ACTIONS=["TRAJET","TRAJET_ATELIER","VP","DEPANNAGE","PREPARATION_INSTALLATION","ADMIN","AUTRE","PAUSE","FIN_JOURNEE"];
 const DEFAULT_LABELS={TRAJET:"Trajet",TRAJET_ATELIER:"Trajet vers atelier",VP:"VP",DEPANNAGE:"Dépannage",PREPARATION_INSTALLATION:"Préparation installation",ADMIN:"Admin",AUTRE:"Autre",PAUSE:"Pause",FIN_JOURNEE:"Fin de journée"};
-const CATEGORIES=["D1","CAISSES","VP","AUTRES"];
+const CATEGORIES=["D1","RUNGIS"];
 const $=id=>document.getElementById(id);
 function uid(){return (crypto.randomUUID?crypto.randomUUID():Date.now()+"-"+Math.random().toString(16).slice(2))}
 function getUtilisateur(){try{let u=localStorage.getItem(USER_KEY);if(!u){u=(prompt("Identifiant du technicien (ex. MIGUEL) :","MIGUEL")||"MIGUEL").trim().toUpperCase()||"MIGUEL";localStorage.setItem(USER_KEY,u)}return u}catch{return "MIGUEL"}}
 function getAppareil(){try{let d=localStorage.getItem(DEVICE_KEY);if(!d){d=uid();localStorage.setItem(DEVICE_KEY,d)}return d}catch{return uid()}}
 const UTILISATEUR=getUtilisateur(), APPAREIL_ID=getAppareil();
-function load(){try{return JSON.parse(localStorage.getItem(KEY)||"[]").map(e=>({...e,utilisateur:e.utilisateur||UTILISATEUR,appareilId:e.appareilId||APPAREIL_ID,categories:Array.isArray(e.categories)?e.categories:(e.categorie?String(e.categorie).split(/[|,]/).map(x=>x.trim()).filter(Boolean).map(x=>x==="RUNGIS"?"AUTRES":x):["D1"])}))}catch{return []}}
+function load(){try{return JSON.parse(localStorage.getItem(KEY)||"[]").map(e=>({...e,utilisateur:e.utilisateur||UTILISATEUR,appareilId:e.appareilId||APPAREIL_ID,categories:Array.isArray(e.categories)?e.categories:(e.categorie?String(e.categorie).split(/[|,]/).map(x=>x.trim()).filter(Boolean):["D1"])}))}catch{return []}}
+
 let entries=load();
 function save(){localStorage.setItem(KEY,JSON.stringify(entries))}
 function prefs(){try{return JSON.parse(localStorage.getItem(PREF_KEY)||"{}") }catch{return {}}}
@@ -30,35 +31,93 @@ const delIcon='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke
 function labelAction(a){return DEFAULT_LABELS[a]||a||"—"}
 function dayIntervals(day){return day.map((e,i)=>({e,next:day[i+1]||null,mins:day[i+1]?minsBetween(e,day[i+1]):0}))}
 function render(){
- const byDate={};sorted().forEach(e=>(byDate[e.date]??=[]).push(e));
+ const byDate={};
+ sorted().forEach(e=>(byDate[e.date]??=[]).push(e));
  const dates=Object.keys(byDate).sort().reverse();
+
  $("list").innerHTML=dates.length?dates.map(d=>{
-  const day=byDate[d], intervals=dayIntervals(day);
+  const day=byDate[d],intervals=dayIntervals(day);
   const worked=intervals.reduce((n,x)=>n+(x.e.action==="PAUSE"?0:x.mins),0);
-  const rows=[...intervals].reverse().map(({e,next,mins})=>`<div class="entry"><div class="time">${esc(e.time)}</div><div class="action">${esc(labelAction(e.action))}</div><div class="client" title="${esc(e.client||"")}">${esc(e.client||"—")}</div><div class="duration">${next?fmtMins(mins):"—"}</div><div class="entryActions"><button class="iconbtn" data-edit="${esc(e.id)}" aria-label="Modifier" title="Modifier">${editIcon}</button><button class="iconbtn" data-del="${esc(e.id)}" aria-label="Supprimer" title="Supprimer">${delIcon}</button>${e.comment?`<button class="iconbtn" data-note="${esc(e.id)}" aria-label="Commentaire" title="Commentaire">ⓘ</button>`:""}</div></div>`).join("");
-  return `<article class="day"><div class="dayhead"><span class="daydate">${esc(fmtDate(d))}</span><span class="daytotal">${fmtMins(worked)}</span></div><div class="columns"><span>Heure</span><span>Action</span><span>Client</span><span style="text-align:right">Durée</span><span></span></div>${rows}</article>`;
+
+  const rows=[...intervals].reverse().map(({e,next,mins})=>{
+   const cats=(Array.isArray(e.categories)?e.categories:(e.categorie?String(e.categorie).split(/[|,]/):["D1"]))
+    .map(x=>x==="AUTRES"||x==="RUNGIS"?"RU":x).join("/");
+
+   const fullAction=labelAction(e.action);
+   const shortActions={
+    TRAJET:"Traj.",
+    TRAJET_ATELIER:"Traj.atel.",
+    DEPANNAGE:"Dép.",
+    PREPARATION_INSTALLATION:"Prépa.",
+    FIN_JOURNEE:"Fin",
+    ADMIN:"Admin",
+    AUTRE:"Autre",
+    PAUSE:"Pause",
+    VP:"VP"
+   };
+   const action=shortActions[e.action]||fullAction;
+
+   return `<div class="entry compactEntry" data-edit="${esc(e.id)}" role="button" tabindex="0" title="Modifier ce pointage">
+    <span class="time">${esc(e.time)}</span>
+    <span class="categoryTag">${esc(cats)}</span>
+    <span class="action" title="${esc(fullAction)}">${esc(action)}</span>
+    <span class="client" title="${esc(e.client||"")}">${esc(e.client||"—")}</span>
+    <span class="entrycomment" title="${esc(e.comment||"")}">${esc(e.comment||"")}</span>
+    <span class="duration">${next?fmtMins(mins):"—"}</span>
+   </div>`;
+  }).join("");
+
+  return `<article class="day">
+   <div class="dayhead"><span class="daydate">${esc(fmtDate(d))}</span><span class="daytotal">${fmtMins(worked)}</span></div>
+   ${rows}
+  </article>`;
  }).join(""):`<div class="empty">Aucun pointage enregistré.</div>`;
 }
 function show(view){["logView","statsView","formView","settingsView"].forEach(id=>$(id).classList.toggle("hidden",id!==view));$("bottom").classList.toggle("hidden",view!=="logView")}
 function fillActionSelect(selected){const s=$("action");s.innerHTML=userConfig.actions.map(a=>`<option value="${esc(a)}">${esc(labelAction(a))}</option>`).join("");if(selected&&!userConfig.actions.includes(selected)){userConfig.actions.push(selected);saveConfig();fillActionSelect(selected)}s.value=selected||userConfig.actions[0]}
 function updateSuggestions(){const action=$("action").value;const clients=[...new Set(entries.filter(e=>e.action===action&&e.client).map(e=>e.client))].sort((a,b)=>a.localeCompare(b,"fr"));const comments=[...new Set([...(userConfig.comments[action]||[]),...entries.filter(e=>e.action===action&&e.comment).map(e=>e.comment)])].sort((a,b)=>a.localeCompare(b,"fr"));$("clientOptions").innerHTML=clients.map(v=>`<option value="${esc(v)}"></option>`).join("");$("commentOptions").innerHTML=comments.map(v=>`<option value="${esc(v)}"></option>`).join("")}
-function selectedCategories(){return [...document.querySelectorAll('input[name="categorie"]:checked')].map(x=>x.value)}
+function selectedCategories(){const x=document.querySelector('input[name="categorie"]:checked');return x?[x.value]:[]}
 function setCategories(values){document.querySelectorAll('input[name="categorie"]').forEach(x=>x.checked=values.includes(x.value))}
 function openForm(e){
  $("entryForm").reset();const p=prefs(),last=sorted().slice(-1)[0];
  $("entryId").value=e?.id||"";const now=new Date();
  $("date").value=e?.date||`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}-${String(now.getDate()).padStart(2,"0")}`;
  $("time").value=e?.time||`${String(now.getHours()).padStart(2,"0")}:${String(now.getMinutes()).padStart(2,"0")}`;
- setCategories(e?.categories||p.categories||last?.categories||["D1"]);
+ const saved=e?.categories||(e?.categorie?[String(e.categorie).split(/[|,]/)[0]]:p.categories||last?.categories||["D1"]);
+ const valid=saved.filter(x=>CATEGORIES.includes(x));
+ setCategories(valid.length?valid:["D1"]);
  const action=e?.action||p.action||last?.action||userConfig.actions[0];fillActionSelect(action);
  $("client").value=e?e.client||"":(Object.prototype.hasOwnProperty.call(p,"client")?p.client:(last?.client||""));
  $("comment").value=e?e.comment||"":(Object.prototype.hasOwnProperty.call(p,"comment")?p.comment:(last?.comment||""));
- $("formTitle").textContent=e?"Modifier le pointage":"Nouveau pointage";updateSuggestions();show("formView");
+ $("formTitle").textContent=e?"Modifier le pointage":"Nouveau pointage";
+ $("deleteEntryBtn").classList.toggle("hidden",!e);
+ updateSuggestions();show("formView");
 }
 $("addBtn").onclick=()=>openForm();$("statsBtn").onclick=()=>{show("statsView");renderStats()};$("backStats").onclick=()=>{show("logView");render()};$("cancelBtn").onclick=()=>{show("logView");render()};
 $("action").onchange=updateSuggestions;$("clearClient").onclick=()=>$("client").value="";$("clearComment").onclick=()=>$("comment").value="";
-$("entryForm").onsubmit=ev=>{ev.preventDefault();const categories=selectedCategories();if(!categories.length){alert("Sélectionne au moins une catégorie.");return}const id=$("entryId").value,old=id?entries.find(x=>x.id===id):null;const e={...(old||{}),id:id||uid(),utilisateur:old?.utilisateur||UTILISATEUR,appareilId:old?.appareilId||APPAREIL_ID,categories,categorie:categories.join("|"),date:$("date").value,time:$("time").value,action:$("action").value,client:$("client").value.trim(),comment:$("comment").value.trim(),updatedAt:new Date().toISOString()};if(id)entries=entries.map(x=>x.id===id?e:x);else entries.push(e);save();savePrefs({categories,action:e.action,client:e.client,comment:e.comment});show("logView");render()};
-$("list").onclick=ev=>{const b=ev.target.closest("button");if(!b)return;const {edit,del,note}=b.dataset;if(edit){const e=entries.find(x=>x.id===edit);if(e)openForm(e)}if(del&&confirm("Supprimer ce pointage ?")){entries=entries.filter(x=>x.id!==del);save();render()}if(note){const e=entries.find(x=>x.id===note);if(e)alert(e.comment)}};
+$("entryForm").onsubmit=ev=>{
+ ev.preventDefault();
+ const categories=selectedCategories();
+ if(categories.length!==1){alert("Sélectionne une seule catégorie : D1 ou RUNGIS.");return}
+ const id=$("entryId").value,old=id?entries.find(x=>x.id===id):null;
+ const e={...(old||{}),id:id||uid(),utilisateur:old?.utilisateur||UTILISATEUR,appareilId:old?.appareilId||APPAREIL_ID,categories,categorie:categories.join("|"),date:$("date").value,time:$("time").value,action:$("action").value,client:$("client").value.trim(),comment:$("comment").value.trim(),updatedAt:new Date().toISOString()};
+ if(id)entries=entries.map(x=>x.id===id?e:x);else entries.push(e);
+ save();savePrefs({categories,action:e.action,client:e.client,comment:e.comment});
+ show("logView");render();
+};
+$("deleteEntryBtn").onclick=()=>{
+ const id=$("entryId").value;
+ if(!id)return;
+ if(!confirm("Supprimer définitivement ce pointage ?"))return;
+ entries=entries.filter(x=>x.id!==id);
+ save();show("logView");render();
+};
+$("list").onclick=ev=>{
+ const b=ev.target.closest("[data-edit]");
+ if(!b)return;
+ const e=entries.find(x=>x.id===b.dataset.edit);
+ if(e)openForm(e);
+};
 function filteredEntries(){const mode=$("period").value,now=new Date();let data=sorted();if(mode==="week"){const monday=new Date(now);monday.setHours(0,0,0,0);monday.setDate(monday.getDate()-(monday.getDay()+6)%7);data=data.filter(e=>stamp(e)>=monday)}if(mode==="month")data=data.filter(e=>stamp(e).getFullYear()===now.getFullYear()&&stamp(e).getMonth()===now.getMonth());return data}
 function renderStats(){
  const data=filteredEntries(),clients={},actions={};let pause=0,worked=0;

@@ -345,7 +345,11 @@ function saveConfig(){
   return false;
  }
 }function stamp(e){return new Date(`${e.date}T${e.time}:00`)}
-function sorted(){return [...entries].sort((a,b)=>stamp(a)-stamp(b))}
+// Les pointages archivés restent dans le stockage, mais sont exclus de toute durée calculée.
+function isArchived(e){return String(e.statut||"").toUpperCase()==="SUP"}
+function activeEntries(){return entries.filter(e=>!isArchived(e))}
+function sorted(){return [...activeEntries()].sort((a,b)=>stamp(a)-stamp(b))}
+function sortedArchived(){return entries.filter(isArchived).sort((a,b)=>stamp(b)-stamp(a))}
 function minsBetween(a,b){return Math.max(0,Math.round((stamp(b)-stamp(a))/60000))}
 function fmtMins(m){return `${Math.floor(m/60)}h${String(m%60).padStart(2,"0")}`}
 function fmtDate(s){return new Date(s+"T12:00:00").toLocaleDateString("fr-FR",{weekday:"long",day:"2-digit",month:"long"})}
@@ -397,7 +401,7 @@ function render(){
   </article>`;
  }).join(""):`<div class="empty">Aucun pointage enregistré.</div>`;
 }
-function show(view){["logView","statsView","formView","settingsView"].forEach(id=>$(id).classList.toggle("hidden",id!==view));$("bottom").classList.toggle("hidden",view!=="logView")}
+function show(view){["logView","statsView","formView","settingsView","archiveView"].forEach(id=>$(id).classList.toggle("hidden",id!==view));$("bottom").classList.toggle("hidden",view!=="logView")}
 function fillActionSelect(selected){
  const s=$("action");
  if(selected&&!userConfig.actions.includes(selected)){
@@ -414,7 +418,7 @@ function fillActionSelect(selected){
  }
  s.value=selected||userConfig.actions[0];
 }
-function updateSuggestions(){const action=$("action").value;const clients=[...new Set(entries.filter(e=>e.action===action&&e.client).map(e=>e.client))].sort((a,b)=>a.localeCompare(b,"fr"));const comments=[...new Set([...(userConfig.comments[action]||[]),...entries.filter(e=>e.action===action&&e.comment).map(e=>e.comment)])].sort((a,b)=>a.localeCompare(b,"fr"));$("clientOptions").innerHTML=clients.map(v=>`<option value="${esc(v)}"></option>`).join("");$("commentOptions").innerHTML=comments.map(v=>`<option value="${esc(v)}"></option>`).join("")}
+function updateSuggestions(){const action=$("action").value;const clients=[...new Set(activeEntries().filter(e=>e.action===action&&e.client).map(e=>e.client))].sort((a,b)=>a.localeCompare(b,"fr"));const comments=[...new Set([...(userConfig.comments[action]||[]),...activeEntries().filter(e=>e.action===action&&e.comment).map(e=>e.comment)])].sort((a,b)=>a.localeCompare(b,"fr"));$("clientOptions").innerHTML=clients.map(v=>`<option value="${esc(v)}"></option>`).join("");$("commentOptions").innerHTML=comments.map(v=>`<option value="${esc(v)}"></option>`).join("")}
 function selectedCategories(){const x=document.querySelector('input[name="categorie"]:checked');return x?[x.value]:[]}
 function setCategories(values){document.querySelectorAll('input[name="categorie"]').forEach(x=>x.checked=values.includes(x.value))}
 function openForm(e){
@@ -454,7 +458,7 @@ $("deleteEntryBtn").onclick=()=>{
 $("list").onclick=ev=>{
  const b=ev.target.closest("[data-edit]");
  if(!b)return;
- const e=entries.find(x=>x.id===b.dataset.edit);
+ const e=activeEntries().find(x=>x.id===b.dataset.edit);
  if(e)openForm(e);
 };
 function filteredEntries(){const mode=$("period").value,now=new Date();let data=sorted();if(mode==="week"){const monday=new Date(now);monday.setHours(0,0,0,0);monday.setDate(monday.getDate()-(monday.getDay()+6)%7);data=data.filter(e=>stamp(e)>=monday)}if(mode==="month")data=data.filter(e=>stamp(e).getFullYear()===now.getFullYear()&&stamp(e).getMonth()===now.getMonth());return data}
@@ -478,7 +482,24 @@ function loadCommentEditor(){$("commentPhrases").value=(userConfig.comments[$("c
 $("settingsBtn").onclick=openSettings;$("backSettings").onclick=()=>{show("statsView");renderStats()};$("commentAction").onchange=loadCommentEditor;
 $("saveSettings").onclick=()=>{const labels=[...new Set($("actionsConfig").value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean))];if(!labels.length){alert("Il faut conserver au moins une activité.");return}const labelToCode=Object.fromEntries(Object.entries(DEFAULT_LABELS).map(([k,v])=>[v.toLocaleLowerCase("fr"),k]));const oldComments=userConfig.comments;userConfig.actions=labels.map(v=>labelToCode[v.toLocaleLowerCase("fr")]||v);userConfig.comments={};for(const [a,phrases] of Object.entries(oldComments)){if(userConfig.actions.includes(a))userConfig.comments[a]=phrases}if(!saveConfig()){alert("Impossible d'enregistrer les activités sur cet appareil. Vérifie l'espace disponible.");return}fillActionSelect();fillCommentActionSelect();alert("Liste des activités enregistrée sur cet appareil pour "+UTILISATEUR+".")};
 $("saveComments").onclick=()=>{const action=$("commentAction").value;userConfig.comments[action]=[...new Set($("commentPhrases").value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean))];if(!saveConfig()){alert("Impossible d'enregistrer les phrases sur cet appareil. Vérifie l'espace disponible.");return}updateSuggestions();alert("Phrases enregistrées pour "+labelAction(action)+".")};
-function csv(){const cols=["ID_POINTAGE","UTILISATEUR","APPAREIL_ID","DATE","HEURE","CATEGORIE","ACTIVITE","CLIENT","COMMENTAIRE","MODIFIE_LE"];const lines=[cols,...entries.map(e=>[e.id,e.utilisateur||UTILISATEUR,e.appareilId||APPAREIL_ID,e.date,e.time,(e.categories||[e.categorie||"D1"]).join("|"),labelAction(e.action),e.client,e.comment,e.updatedAt])].map(row=>row.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(";"));const blob=new Blob(["\ufeff"+lines.join("\r\n")],{type:"text/csv;charset=utf-8"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="POINTAGES_DIBAL.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+function csv(){const cols=["ID_POINTAGE","UTILISATEUR","APPAREIL_ID","DATE","HEURE","CATEGORIE","ACTIVITE","CLIENT","COMMENTAIRE","STATUT","SUPPRIME_LE","SUPPRIME_PAR","MODIFIE_LE"];const lines=[cols,...entries.map(e=>[e.id,e.utilisateur||UTILISATEUR,e.appareilId||APPAREIL_ID,e.date,e.time,(e.categories||[e.categorie||"D1"]).join("|"),labelAction(e.action),e.client,e.comment,isArchived(e)?"SUP":"ACTIF",e.supprimeLe||"",e.supprimePar||"",e.updatedAt])].map(row=>row.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(";"));const blob=new Blob(["\ufeff"+lines.join("\r\n")],{type:"text/csv;charset=utf-8"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="POINTAGES_DIBAL.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 $("exportBtn").onclick=csv;
+// Consultation et restauration des pointages archivés.
+function renderArchives(){
+ const archived=sortedArchived();
+ $("archiveList").innerHTML=archived.length?archived.map(e=>`<div class="archiveRow">
+  <div><strong>${esc(e.date)} · ${esc(e.time)}</strong><br><span>${esc(labelAction(e.action))} · ${esc(e.client||"Sans client")}</span><br><small>Archivé le ${esc(e.supprimeLe||"date inconnue")} · ${esc(e.supprimePar||e.utilisateur||"")}</small></div>
+  <button type="button" class="restoreBtn" data-restore="${esc(e.id)}">Restaurer</button>
+ </div>`).join(""):'<p class="empty">Aucun pointage archivé.</p>';
+}
+$("openArchives").onclick=()=>{show("archiveView");renderArchives()};
+$("backArchives").onclick=()=>{show("logView");render()};
+$("archiveList").onclick=ev=>{
+ const b=ev.target.closest("[data-restore]");if(!b)return;
+ const id=b.dataset.restore,maintenant=new Date().toISOString();
+ if(!confirm("Restaurer ce pointage dans les calculs ?"))return;
+ entries=entries.map(e=>e.id===id?{...e,statut:"ACTIF",restaureLe:maintenant,restaurePar:UTILISATEUR,updatedAt:maintenant}:e);
+ if(!save())return;renderArchives();
+};
 if("serviceWorker" in navigator&&location.protocol!=="file:")navigator.serviceWorker.register("./sw.js").catch(()=>{});
 render();

@@ -451,9 +451,10 @@ $("entryForm").onsubmit=ev=>{
 $("deleteEntryBtn").onclick=()=>{
  const id=$("entryId").value;
  if(!id)return;
- if(!confirm("Supprimer définitivement ce pointage ?"))return;
- entries=entries.filter(x=>x.id!==id);
- if(!save())return;show("logView");render();
+ if(!confirm("Archiver ce pointage ? Il sera conservé, mais exclu des heures et statistiques."))return;
+  const maintenant=new Date().toISOString();
+  entries=entries.map(x=>x.id===id?{...x,statut:"SUP",supprimeLe:maintenant,supprimePar:UTILISATEUR,updatedAt:maintenant}:x);
+  if(!save())return;show("logView");render();
 };
 $("list").onclick=ev=>{
  const b=ev.target.closest("[data-edit]");

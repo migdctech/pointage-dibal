@@ -1,4 +1,4 @@
-﻿const CACHE = "pointage-dibal-v6";
+﻿const CACHE = "pointage-dibal-v7";
 
 const FICHIERS = [
     "./",

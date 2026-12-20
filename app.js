@@ -475,6 +475,29 @@ function renderStats(){const data=filteredEntries(),actions={},sites={},metiers=
 $("period").onchange=renderStats;
 // TODO LIST : stockage séparé des pointages (aucune écriture dans KEY).
 const TODO_KEY="pointage_dibal_todolist_v1";
+const TODO_SUPPRIMES_KEY="pointage_dibal_todolist_supprimees_v1";
+function chargerTodosSupprimes(){
+ try{
+  const brut=localStorage.getItem(TODO_SUPPRIMES_KEY);
+  return brut?JSON.parse(brut).filter(x=>x&&x.id):[];
+ }catch(erreur){
+  console.warn("Lecture des suppressions TODO impossible.",erreur);
+  return [];
+ }
+}
+let todosSupprimes=chargerTodosSupprimes();
+function sauverTodosSupprimes(){
+ try{
+  const texte=JSON.stringify(todosSupprimes);
+  localStorage.setItem(TODO_SUPPRIMES_KEY,texte);
+  if(localStorage.getItem(TODO_SUPPRIMES_KEY)!==texte)throw Error("Vérification échouée");
+  return true;
+ }catch(erreur){
+  console.warn("Enregistrement des suppressions impossible.",erreur);
+  alert("Impossible d'enregistrer la suppression. La tâche est conservée.");
+  return false;
+ }
+}
 function normaliserTodos(valeur){if(!Array.isArray(valeur))return[];return valeur.filter(x=>x&&typeof x==="object"&&!Array.isArray(x)&&typeof x.text==="string"&&x.text.trim()).map(x=>({id:String(x.id||""),text:x.text.trim(),createdAt:String(x.createdAt||""),done:x.done===true,doneAt:x.doneAt?String(x.doneAt):""})).filter(x=>x.id)}
 function nouvelleTodo(texte,maintenant,id){const text=String(texte||"").trim();return text?{id:String(id),text,createdAt:String(maintenant),done:false,doneAt:""}:null}
 function chargerTodos(){try{const brut=localStorage.getItem(TODO_KEY);return brut?normaliserTodos(JSON.parse(brut)):[]}catch(erreur){console.warn("Lecture TODO LIST impossible.",erreur);return[]}}
@@ -487,7 +510,25 @@ $("backTodos").onclick=()=>{show("logView");render()};
 $("todoForm").onsubmit=ev=>{ev.preventDefault();const item=nouvelleTodo($("todoInput").value,new Date().toISOString(),uid());if(!item)return;todos.unshift(item);if(!sauverTodos()){todos.shift();return}$("todoInput").value="";renderTodos();$("todoInput").focus()};
 $("todoActive").addEventListener("change",ev=>{const id=ev.target.dataset.todoToggle;if(!id)return;const ancien=todos.find(x=>x.id===id);if(!ancien)return;const avant=ancien.done;ancien.done=ev.target.checked;ancien.doneAt=ancien.done?new Date().toISOString():"";if(!sauverTodos()){ancien.done=avant;ancien.doneAt=avant?ancien.doneAt:""}renderTodos()});
 $("todoCompleted").addEventListener("change",ev=>{const id=ev.target.dataset.todoToggle;if(!id)return;const item=todos.find(x=>x.id===id);if(!item)return;const oldDone=item.done,oldDate=item.doneAt;item.done=ev.target.checked;item.doneAt=item.done?new Date().toISOString():"";if(!sauverTodos()){item.done=oldDone;item.doneAt=oldDate}renderTodos()});
-function supprimerTodoDepuis(ev){const b=ev.target.closest("[data-todo-delete]");if(!b)return;const id=b.dataset.todoDelete,avant=todos;todos=todos.filter(x=>x.id!==id);if(!sauverTodos()){todos=avant;return}renderTodos()}
+function supprimerTodoDepuis(ev){
+ const b=ev.target.closest("[data-todo-delete]");
+ if(!b)return;
+ const id=b.dataset.todoDelete;
+ const item=todos.find(x=>x.id===id);
+ if(!item)return;
+ const avant=todos;
+ const anciennesSupprimees=todosSupprimes;
+ todos=todos.filter(x=>x.id!==id);
+ todosSupprimes=[...todosSupprimes.filter(x=>x.id!==id),{...item,deletedAt:new Date().toISOString()}];
+ if(!sauverTodos()||!sauverTodosSupprimes()){
+  todos=avant;
+  todosSupprimes=anciennesSupprimees;
+  sauverTodos();
+  sauverTodosSupprimes();
+  return;
+ }
+ renderTodos();
+}
 $("todoActive").addEventListener("click",supprimerTodoDepuis);$("todoCompleted").addEventListener("click",supprimerTodoDepuis);
 function openSettings(){show("settingsView");$("actionsConfig").value=userConfig.actions.map(labelAction).join("\n");$("metiersConfig").value=(userConfig.metiers||DEFAULT_METIERS).map(m=>METIER_LABELS[m]||m).join("\n");fillCommentActionSelect();loadCommentEditor()}
 function fillCommentActionSelect(){const s=$("commentAction");s.innerHTML=userConfig.actions.map(a=>`<option value="${esc(a)}">${esc(labelAction(a))}</option>`).join("")}
@@ -496,7 +537,26 @@ $("settingsBtn").onclick=openSettings;$("backSettings").onclick=()=>{show("stats
 $("saveSettings").onclick=()=>{const metierLabels=[...new Set($("metiersConfig").value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean))];if(!metierLabels.length){alert("Conserve au moins un métier disponible pour RUNGIS.");return}const metierCodes=Object.fromEntries(Object.entries(METIER_LABELS).map(([k,v])=>[v.toLocaleLowerCase("fr"),k]));userConfig.metiers=metierLabels.map(v=>metierCodes[v.toLocaleLowerCase("fr")]||v.toUpperCase().replace(/\s+/g,"_"));const labels=[...new Set($("actionsConfig").value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean))];if(!labels.length){alert("Il faut conserver au moins une activité.");return}const labelToCode=Object.fromEntries(Object.entries(DEFAULT_LABELS).map(([k,v])=>[v.toLocaleLowerCase("fr"),k]));const oldComments=userConfig.comments;userConfig.actions=labels.map(v=>labelToCode[v.toLocaleLowerCase("fr")]||v);userConfig.comments={...oldComments};if(!saveConfig()){alert("Impossible d'enregistrer les activités sur cet appareil. Vérifie l'espace disponible.");return}fillActionSelect();fillCommentActionSelect();alert("Liste des activités enregistrée sur cet appareil pour "+UTILISATEUR+".")};
 $("saveComments").onclick=()=>{const action=$("commentAction").value;userConfig.comments[action]=[...new Set($("commentPhrases").value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean))];if(!saveConfig()){alert("Impossible d'enregistrer les phrases sur cet appareil. Vérifie l'espace disponible.");return}updateSuggestions();alert("Phrases enregistrées pour "+labelAction(action)+".")};
 function csv(){const cols=["ID_POINTAGE","UTILISATEUR","APPAREIL_ID","DATE","HEURE","CATEGORIE","ACTIVITE","CLIENT","COMMENTAIRE","STATUT","SUPPRIME_LE","SUPPRIME_PAR","MODIFIE_LE","SITE","METIER","TYPE_ACTIVITE","ETAPE","FACTURATION"];const lines=[cols,...entries.map(e=>[e.id,e.utilisateur||UTILISATEUR,e.appareilId||APPAREIL_ID,e.date,e.time,(eventStage(e)?"":(e.categories||[e.categorie||"D1"]).join("|")),labelAction(e.action),e.client,e.comment,isArchived(e)?"SUP":"ACTIF",e.supprimeLe||"",e.supprimePar||"",e.updatedAt,eventStage(e)?"":(e.site||e.categories?.[0]||""),e.metier||"",e.typeActivite||eventActivity(e),eventStage(e),e.facturation||"NON_RENSEIGNE"])].map(row=>row.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(";"));const blob=new Blob(["\ufeff"+lines.join("\r\n")],{type:"text/csv;charset=utf-8"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="POINTAGES_DIBAL.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
-$("exportBtn").onclick=csv;
+function exporterTodos(){
+ const colonnes=["ID","TACHE","STATUT","DATE_CREATION","DATE_REALISATION","DATE_SUPPRESSION"];
+ const lignes=[
+  colonnes,
+  ...todos.map(t=>[t.id,t.text,t.done?"TERMINEE":"A_FAIRE",t.createdAt,t.doneAt,""]),
+  ...todosSupprimes.map(t=>[t.id,t.text,"SUPPRIMEE",t.createdAt,t.doneAt||"",t.deletedAt||""])
+ ];
+ const contenu=lignes.map(row=>row.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(";"));
+ const blob=new Blob(["\ufeff"+contenu.join("\r\n")],{type:"text/csv;charset=utf-8"});
+ const url=URL.createObjectURL(blob);
+ const a=document.createElement("a");
+ a.href=url;
+ a.download="TODO_DIBAL.csv";
+ a.click();
+ setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+$("exportBtn").onclick=()=>{
+ csv();
+ exporterTodos();
+};
 // Consultation et restauration des pointages archivés.
 function renderArchives(){
  const archived=sortedArchived();
@@ -516,3 +576,6 @@ $("archiveList").onclick=ev=>{
 };
 if("serviceWorker" in navigator&&location.protocol!=="file:")navigator.serviceWorker.register("./sw.js").catch(()=>{});
 render();
+
+
+

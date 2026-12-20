@@ -3,9 +3,15 @@ const USER_KEY="pointage_dibal_utilisateur";
 const DEVICE_KEY="pointage_dibal_appareil";
 const PREF_KEY="pointage_dibal_derniers_choix";
 const CONFIG_KEY="pointage_dibal_config_";
-const DEFAULT_ACTIONS=["TRAJET","TRAJET_ATELIER","VP","DEPANNAGE","PREPARATION_INSTALLATION","ADMIN","AUTRE","PAUSE","FIN_JOURNEE"];
-const DEFAULT_LABELS={TRAJET:"Trajet",TRAJET_ATELIER:"Trajet vers atelier",VP:"VP",DEPANNAGE:"Dépannage",PREPARATION_INSTALLATION:"Préparation installation",ADMIN:"Admin",AUTRE:"Autre",PAUSE:"Pause",FIN_JOURNEE:"Fin de journée"};
+// Taxonomie V8 : site, métier, activité, étape et facturation sont séparés.
+const DEFAULT_ACTIONS=["VP","DEPANNAGE","FORMATION","PREPARATION","INSTALLATION","ADMIN","AUTRE"];
+const DEFAULT_LABELS={TRAJET:"Trajet",TRAJET_ATELIER:"Trajet",AGENCE:"Agence",VP:"VP (métrologie)",DEPANNAGE:"Dépannage",FORMATION:"Formation",PREPARATION:"Préparation",INSTALLATION:"Installation",PREPARATION_INSTALLATION:"Préparation / installation",ADMIN:"Admin",AUTRE:"Autre",PAUSE:"Pause",FIN_JOURNEE:"Fin de journée"};
 const CATEGORIES=["D1","RUNGIS"];
+const DEFAULT_METIERS=["CAISSES","INDUSTRIE","BALANCE_POIDS_PRIX"];
+const METIER_LABELS={CAISSES:"Caisses",INDUSTRIE:"Industrie",BALANCE_POIDS_PRIX:"Balance poids-prix"};
+const STAGES=["AGENCE","TRAJET","PAUSE","FIN_JOURNEE"];
+const BILLING=["FACTURE","NON_FACTURE","NON_RENSEIGNE"];
+const BILLING_LABELS={FACTURE:"Facturé",NON_FACTURE:"Non facturé",NON_RENSEIGNE:"Non renseigné"};
 const $=id=>document.getElementById(id);
 function uid(){return (crypto.randomUUID?crypto.randomUUID():Date.now()+"-"+Math.random().toString(16).slice(2))}
 function getUtilisateur(){try{let u=localStorage.getItem(USER_KEY);if(!u){u=(prompt("Identifiant du technicien (ex. MIGUEL) :","MIGUEL")||"MIGUEL").trim().toUpperCase()||"MIGUEL";localStorage.setItem(USER_KEY,u)}return u}catch{return "MIGUEL"}}
@@ -82,7 +88,10 @@ function analyserPointages(texte,origine){
  for(let i=0;i<donnees.length;i++){
   const e=donnees[i];if(!e||typeof e!=="object"||Array.isArray(e)){diagnostic("ERREUR","ligne_invalide",{origine,index:i});return{ok:false}}
   const categories=Array.isArray(e.categories)?e.categories:(e.categorie?String(e.categorie).split(/[|,]/).map(x=>x.trim()).filter(Boolean):["D1"]);
-  resultat.push({...e,utilisateur:e.utilisateur||UTILISATEUR,appareilId:e.appareilId||APPAREIL_ID,categories});
+  const legacy=String(e.action||"").toUpperCase();
+  const stage=e.etape||(legacy==="TRAJET"||legacy==="TRAJET_ATELIER"?"TRAJET":legacy==="PAUSE"?"PAUSE":legacy==="FIN_JOURNEE"?"FIN_JOURNEE":legacy==="AGENCE"?"AGENCE":"");
+  const activity=e.typeActivite||e.activite||(stage?"":(legacy));
+  resultat.push({...e,utilisateur:e.utilisateur||UTILISATEUR,appareilId:e.appareilId||APPAREIL_ID,categories,site:stage?"":(CATEGORIES.includes(e.site)?e.site:(categories.find(x=>CATEGORIES.includes(x))||"D1")),metier:stage?"":(e.metier||""),typeActivite:activity||"",etape:stage||"",facturation:e.facturation||"NON_RENSEIGNE"});
  }
  return{ok:true,donnees:resultat};
 }
@@ -252,38 +261,77 @@ function config(){
  try{
   const texte = localStorage.getItem(cle);
 
+  // Première utilisation : aucun réglage personnalisé n'existe encore.
   if(texte === null){
    configurationLectureValide = true;
-   return {actions:DEFAULT_ACTIONS,comments:{}};
+   return {actions:DEFAULT_ACTIONS,metiers:DEFAULT_METIERS,comments:{}};
   }
 
   const c = JSON.parse(texte);
-
   if(!c || typeof c !== "object" || Array.isArray(c)){
    throw Error("Format de configuration invalide");
   }
-
   if(c.actions !== undefined && !Array.isArray(c.actions)){
    throw Error("Liste des activités invalide");
   }
-
+  if(c.activites !== undefined && !Array.isArray(c.activites)){
+   throw Error("Ancienne liste des activités invalide");
+  }
+  if(c.metiers !== undefined && !Array.isArray(c.metiers)){
+   throw Error("Liste des métiers invalide");
+  }
   if(c.comments !== undefined &&
      (!c.comments || typeof c.comments !== "object" || Array.isArray(c.comments))){
    throw Error("Liste des commentaires invalide");
   }
 
-  configurationLectureValide = true;
+  // V7 pouvait enregistrer les activités dans "activites" ou "actions".
+  // On reprend la bonne liste sans effacer les activités personnalisées.
+  const anciennesActivites = Array.isArray(c.activites)
+   ? c.activites
+   : (Array.isArray(c.actions) ? c.actions : DEFAULT_ACTIONS);
 
+  let actions = anciennesActivites
+   .filter(a => !STAGES.includes(String(a).toUpperCase()) &&
+                String(a).toUpperCase() !== "TRAJET_ATELIER")
+   .flatMap(a => String(a).toUpperCase() === "PREPARATION_INSTALLATION"
+    ? ["PREPARATION","INSTALLATION"]
+    : [a]);
+
+  // Les anciennes configurations "actions" reçoivent les nouvelles valeurs
+  // standard, comme dans la migration V7 ; les choix personnels sont conservés.
+  if(!Array.isArray(c.activites)){
+   actions = [...new Set([...actions,...DEFAULT_ACTIONS])];
+  }else{
+   actions = [...new Set(actions)];
+  }
+
+  const metiers = Array.isArray(c.metiers) && c.metiers.length
+   ? c.metiers
+   : DEFAULT_METIERS;
+
+  // Ne jamais jeter les commentaires enregistrés sous une ancienne activité.
+  // Pour PREPARATION_INSTALLATION, les mêmes suggestions restent accessibles
+  // depuis les deux activités désormais séparées.
+  const comments = {...(c.comments || {})};
+  const anciennesSuggestions = comments.PREPARATION_INSTALLATION;
+  if(Array.isArray(anciennesSuggestions)){
+   if(!Array.isArray(comments.PREPARATION)) comments.PREPARATION = [...anciennesSuggestions];
+   if(!Array.isArray(comments.INSTALLATION)) comments.INSTALLATION = [...anciennesSuggestions];
+  }
+
+  configurationLectureValide = true;
   return {
-   actions:Array.isArray(c.actions) && c.actions.length ? c.actions : DEFAULT_ACTIONS,
-   comments:c.comments || {}
+   actions:actions.length ? actions : DEFAULT_ACTIONS,
+   metiers,
+   comments
   };
 
  }catch(erreur){
   configurationLectureValide = false;
   console.warn("Lecture de la configuration impossible. Écriture bloquée.",erreur);
   try{diagnostic("AVERTISSEMENT","configuration_lecture_echouee",{})}catch{}
-  return {actions:DEFAULT_ACTIONS,comments:{}};
+  return {actions:DEFAULT_ACTIONS,metiers:DEFAULT_METIERS,comments:{}};
  }
 }
 let userConfig=config();
@@ -345,7 +393,6 @@ function saveConfig(){
   return false;
  }
 }function stamp(e){return new Date(`${e.date}T${e.time}:00`)}
-// Les pointages archivés restent dans le stockage, mais sont exclus de toute durée calculée.
 function isArchived(e){return String(e.statut||"").toUpperCase()==="SUP"}
 function activeEntries(){return entries.filter(e=>!isArchived(e))}
 function sorted(){return [...activeEntries()].sort((a,b)=>stamp(a)-stamp(b))}
@@ -357,105 +404,66 @@ function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&l
 const editIcon='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5 4 4M4 20l4-.8L19 8a2.1 2.1 0 0 0-3-3L5 16z"/></svg>';
 const delIcon='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6"/></svg>';
 function labelAction(a){return DEFAULT_LABELS[a]||a||"—"}
+function eventStage(e){return e.etape||(["TRAJET","TRAJET_ATELIER","PAUSE","FIN_JOURNEE","AGENCE"].includes(e.action)?(e.action==="TRAJET_ATELIER"?"TRAJET":e.action):"")}
+function eventActivity(e){return e.typeActivite||e.activite||(!eventStage(e)?e.action:"")}
+function eventLabel(e){const st=eventStage(e);return st?labelAction(st):labelAction(eventActivity(e))}
 function dayIntervals(day){return day.map((e,i)=>({e,next:day[i+1]||null,mins:day[i+1]?minsBetween(e,day[i+1]):0}))}
+function intervalKind(e){return eventStage(e)}
+function workedMinutes(e,mins){const st=intervalKind(e);return st==="PAUSE"||st==="AGENCE"||st==="FIN_JOURNEE"?0:mins}
+function travelClient(day,i){const e=day[i],next=day[i+1];if(!next)return (e.client||"").trim();if(eventStage(next)==="AGENCE"){for(let j=i-1;j>=0;j--){if((day[j].client||"").trim())return day[j].client.trim()}return (e.client||"").trim()}return (next.client||e.client||"").trim()}
+function soldeHebdo(date,byDate){
+  const jour = new Date(date+"T12:00:00");
+  const lundi = new Date(jour);
+  lundi.setDate(lundi.getDate()-(lundi.getDay()+6)%7);
+
+  let travaille = 0;
+  let objectif = 0;
+
+  for(let d=new Date(lundi);d<=jour;d.setDate(d.getDate()+1)){
+    const cle = [
+      d.getFullYear(),
+      String(d.getMonth()+1).padStart(2,"0"),
+      String(d.getDate()).padStart(2,"0")
+    ].join("-");
+
+    const semaine = d.getDay();
+
+    if(semaine>=1 && semaine<=4) objectif+=480;
+    if(semaine===5) objectif+=420;
+
+    const day = byDate[cle] || [];
+    travaille+=dayIntervals(day).reduce(
+      (n,x)=>n+workedMinutes(x.e,x.mins),0
+    );
+  }
+
+  const solde = travaille-objectif;
+  const signe = solde>0?"+":solde<0?"-":"";
+  return signe+fmtMins(Math.abs(solde));
+}
 function render(){
- const byDate={};
- sorted().forEach(e=>(byDate[e.date]??=[]).push(e));
- const dates=Object.keys(byDate).sort().reverse();
-
- $("list").innerHTML=dates.length?dates.map(d=>{
-  const day=byDate[d],intervals=dayIntervals(day);
-  const worked=intervals.reduce((n,x)=>n+(x.e.action==="PAUSE"?0:x.mins),0);
-
-  const rows=[...intervals].reverse().map(({e,next,mins})=>{
-   const cats=(Array.isArray(e.categories)?e.categories:(e.categorie?String(e.categorie).split(/[|,]/):["D1"]))
-    .map(x=>x==="AUTRES"||x==="RUNGIS"?"RU":x).join("/");
-
-   const fullAction=labelAction(e.action);
-   const shortActions={
-    TRAJET:"Traj.",
-    TRAJET_ATELIER:"Traj.atel.",
-    DEPANNAGE:"Dép.",
-    PREPARATION_INSTALLATION:"Prépa.",
-    FIN_JOURNEE:"Fin",
-    ADMIN:"Admin",
-    AUTRE:"Autre",
-    PAUSE:"Pause",
-    VP:"VP"
-   };
-   const action=shortActions[e.action]||fullAction;
-
-   return `<div class="entry compactEntry" data-edit="${esc(e.id)}" role="button" tabindex="0" title="Modifier ce pointage">
-    <span class="time">${esc(e.time)}</span>
-    <span class="categoryTag">${esc(cats)}</span>
-    <span class="action" title="${esc(fullAction)}">${esc(action)}</span>
-    <span class="client" title="${esc(e.client||"")}">${esc(e.client||"—")}</span>
-    <span class="entrycomment" title="${esc(e.comment||"")}">${esc(e.comment||"")}</span>
-    <span class="duration">${next?fmtMins(mins):"—"}</span>
-   </div>`;
-  }).join("");
-
-  return `<article class="day">
-   <div class="dayhead"><span class="daydate">${esc(fmtDate(d))}</span><span class="daytotal">${fmtMins(worked)}</span></div>
-   ${rows}
-  </article>`;
- }).join(""):`<div class="empty">Aucun pointage enregistré.</div>`;
+ const byDate={};sorted().forEach(e=>(byDate[e.date]??=[]).push(e));const dates=Object.keys(byDate).sort().reverse();
+ $("list").innerHTML=dates.length?dates.map(d=>{const day=byDate[d],intervals=dayIntervals(day);const worked=intervals.reduce((n,x)=>n+workedMinutes(x.e,x.mins),0);
+ const rows=[...intervals].reverse().map(({e,next,mins})=>{const tag=eventStage(e)?"—":[e.site||e.categories?.[0]||"D1",e.metier?METIER_LABELS[e.metier]||e.metier:""].filter(Boolean).join(" · ");const action=eventLabel(e);return `<div class="entry compactEntry" data-edit="${esc(e.id)}" role="button" tabindex="0" title="Modifier ce pointage"><span class="time">${esc(e.time)}</span><span class="categoryTag">${esc(tag)}</span><span class="action" title="${esc(action)}">${esc(action)}</span><span class="client" title="${esc(e.client||"")}">${esc(e.client||"—")}</span><span class="entrycomment" title="${esc(e.comment||"")}">${esc(e.comment||"")}</span><span class="duration">${next?fmtMins(mins):"—"}</span></div>`}).join("");
+ return `<article class="day"><div class="dayhead"><span class="daydate">${esc(fmtDate(d))}</span><span class="daytotal">${fmtMins(worked)} (${soldeHebdo(d,byDate)})</span></div>${rows}</article>`}).join(""):`<div class="empty">Aucun pointage enregistré.</div>`;
 }
-function show(view){["logView","statsView","formView","settingsView","archiveView"].forEach(id=>$(id).classList.toggle("hidden",id!==view));$("bottom").classList.toggle("hidden",view!=="logView")}
-function fillActionSelect(selected){
- const s=$("action");
- if(selected&&!userConfig.actions.includes(selected)){
-  userConfig.actions.push(selected);
-  saveConfig();
- }
- s.innerHTML=userConfig.actions.map(a=>`<option value="${esc(a)}">${esc(labelAction(a))}</option>`).join("");
- // Si l'enregistrement a échoué, garder l'activité sélectionnable sans la sauvegarder.
- if(selected&&!userConfig.actions.includes(selected)){
-  const option=document.createElement("option");
-  option.value=selected;
-  option.textContent=labelAction(selected);
-  s.appendChild(option);
- }
- s.value=selected||userConfig.actions[0];
-}
-function updateSuggestions(){const action=$("action").value;const clients=[...new Set(activeEntries().filter(e=>e.action===action&&e.client).map(e=>e.client))].sort((a,b)=>a.localeCompare(b,"fr"));const comments=[...new Set([...(userConfig.comments[action]||[]),...activeEntries().filter(e=>e.action===action&&e.comment).map(e=>e.comment)])].sort((a,b)=>a.localeCompare(b,"fr"));$("clientOptions").innerHTML=clients.map(v=>`<option value="${esc(v)}"></option>`).join("");$("commentOptions").innerHTML=comments.map(v=>`<option value="${esc(v)}"></option>`).join("")}
-function selectedCategories(){const x=document.querySelector('input[name="categorie"]:checked');return x?[x.value]:[]}
-function setCategories(values){document.querySelectorAll('input[name="categorie"]').forEach(x=>x.checked=values.includes(x.value))}
+function show(view){["logView","todoView","statsView","formView","settingsView","archiveView"].forEach(id=>$(id).classList.toggle("hidden",id!==view));$("bottom").classList.toggle("hidden",view!=="logView")}
+function fillActionSelect(selected){const s=$("action");s.innerHTML=userConfig.actions.map(a=>`<option value="${esc(a)}">${esc(labelAction(a))}</option>`).join("");if(selected&&!userConfig.actions.includes(selected)){const o=document.createElement("option");o.value=selected;o.textContent=labelAction(selected);s.appendChild(o)}s.value=selected||userConfig.actions[0]||"VP"}
+function updateSuggestions(){const action=$("action").value;const clients=[...new Set(activeEntries().filter(e=>eventActivity(e)===action&&e.client).map(e=>e.client))].sort((a,b)=>a.localeCompare(b,"fr"));const comments=[...new Set([...(userConfig.comments[action]||[]),...activeEntries().filter(e=>eventActivity(e)===action&&e.comment).map(e=>e.comment)])].sort((a,b)=>a.localeCompare(b,"fr"));$("clientOptions").innerHTML=clients.map(v=>`<option value="${esc(v)}"></option>`).join("");$("commentOptions").innerHTML=comments.map(v=>`<option value="${esc(v)}"></option>`).join("")}
+function selectedRadio(name){const x=document.querySelector(`input[name="${name}"]:checked`);return x?x.value:""}
+function setRadio(name,value){document.querySelectorAll(`input[name="${name}"]`).forEach(x=>x.checked=x.value===value)}
+function updateFormMode(){const stage=selectedRadio("etape");const work=$("workFields");$("siteFields").classList.toggle("hidden",!!stage);document.querySelectorAll('input[name="site"]').forEach(x=>x.required=!stage);work.classList.toggle("hidden",!!stage);$("action").disabled=!!stage;$("action").required=!stage;$("stageHint").textContent=stage?`Étape sélectionnée : ${labelAction(stage)}. Le site, le métier, l’activité et la facturation ne sont pas utilisés.`:"Intervention ou activité de travail.";$("billingFields").classList.toggle("hidden",!!stage);$("metierFields").classList.toggle("hidden",!!stage||selectedRadio("site")==="D1");$("metierRequired").textContent=selectedRadio("site")==="RUNGIS"&&!stage?"Métier obligatoire pour RUNGIS":""}
+function renderMetiers(selected=""){const host=$("metierChoices");const list=[...new Set([...(userConfig.metiers||DEFAULT_METIERS),...(selected?[selected]:[])])];host.innerHTML=list.map(m=>`<label class="choice"><input type="radio" name="metier" value="${esc(m)}" ${m===selected?"checked":""}> ${esc(METIER_LABELS[m]||m.replace(/_/g," "))}</label>`).join("")}
 function openForm(e){
- $("entryForm").reset();const p=prefs(),last=sorted().slice(-1)[0];
- $("entryId").value=e?.id||"";const now=new Date();
- $("date").value=e?.date||`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}-${String(now.getDate()).padStart(2,"0")}`;
- $("time").value=e?.time||`${String(now.getHours()).padStart(2,"0")}:${String(now.getMinutes()).padStart(2,"0")}`;
- const saved=e?.categories||(e?.categorie?[String(e.categorie).split(/[|,]/)[0]]:p.categories||last?.categories||["D1"]);
- const valid=saved.filter(x=>CATEGORIES.includes(x));
- setCategories(valid.length?valid:["D1"]);
- const action=e?.action||p.action||last?.action||userConfig.actions[0];fillActionSelect(action);
- $("client").value=e?e.client||"":(Object.prototype.hasOwnProperty.call(p,"client")?p.client:(last?.client||""));
- $("comment").value=e?e.comment||"":(Object.prototype.hasOwnProperty.call(p,"comment")?p.comment:(last?.comment||""));
- $("formTitle").textContent=e?"Modifier le pointage":"Nouveau pointage";
- $("deleteEntryBtn").classList.toggle("hidden",!e);
- updateSuggestions();show("formView");
+ $("entryForm").reset();const p=prefs(),last=sorted().slice(-1)[0];$("entryId").value=e?.id||"";const now=new Date();$("date").value=e?.date||`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}-${String(now.getDate()).padStart(2,"0")}`;$("time").value=e?.time||`${String(now.getHours()).padStart(2,"0")}:${String(now.getMinutes()).padStart(2,"0")}`;
+ setRadio("site",e?.site||e?.categories?.[0]||p.site||last?.site||"D1");renderMetiers(e?.metier||p.metier||last?.metier||"");
+ const oldStage=e?eventStage(e):"";setRadio("etape",oldStage);fillActionSelect(e?eventActivity(e):(p.action||p.activite||eventActivity(last||{})||userConfig.actions[0]));setRadio("facturation",e?.facturation||p.facturation||"NON_RENSEIGNE");
+ $("client").value=e?e.client||"":(Object.prototype.hasOwnProperty.call(p,"client")?p.client:(last?.client||""));$("comment").value=e?e.comment||"":(Object.prototype.hasOwnProperty.call(p,"comment")?p.comment:(last?.comment||""));$("formTitle").textContent=e?"Modifier le pointage":"Nouveau pointage";$("deleteEntryBtn").classList.toggle("hidden",!e);updateFormMode();updateSuggestions();show("formView");
 }
 $("addBtn").onclick=()=>openForm();$("statsBtn").onclick=()=>{show("statsView");renderStats()};$("backStats").onclick=()=>{show("logView");render()};$("cancelBtn").onclick=()=>{show("logView");render()};
-$("action").onchange=updateSuggestions;$("clearClient").onclick=()=>$("client").value="";$("clearComment").onclick=()=>$("comment").value="";
-$("entryForm").onsubmit=ev=>{
- ev.preventDefault();
- const categories=selectedCategories();
- if(categories.length!==1){alert("Sélectionne une seule catégorie : D1 ou RUNGIS.");return}
- const id=$("entryId").value,old=id?entries.find(x=>x.id===id):null;
- const e={...(old||{}),id:id||uid(),utilisateur:old?.utilisateur||UTILISATEUR,appareilId:old?.appareilId||APPAREIL_ID,categories,categorie:categories.join("|"),date:$("date").value,time:$("time").value,action:$("action").value,client:$("client").value.trim(),comment:$("comment").value.trim(),updatedAt:new Date().toISOString()};
- if(id)entries=entries.map(x=>x.id===id?e:x);else entries.push(e);
- if(!save())return;savePrefs({categories,action:e.action,client:e.client,comment:e.comment});
- show("logView");render();
-};
-$("deleteEntryBtn").onclick=()=>{
- const id=$("entryId").value;
- if(!id)return;
- if(!confirm("Archiver ce pointage ? Il sera conservé, mais exclu des heures et statistiques."))return;
-  const maintenant=new Date().toISOString();
-  entries=entries.map(x=>x.id===id?{...x,statut:"SUP",supprimeLe:maintenant,supprimePar:UTILISATEUR,updatedAt:maintenant}:x);
-  if(!save())return;show("logView");render();
-};
+$("action").onchange=updateSuggestions;$("clearStage").onclick=()=>{setRadio("etape","");updateFormMode()};[...document.querySelectorAll('input[name="site"]')].forEach(x=>x.onchange=updateFormMode);[...document.querySelectorAll('input[name="etape"]')].forEach(x=>x.onchange=updateFormMode);$("clearClient").onclick=()=>$("client").value="";$("clearComment").onclick=()=>$("comment").value="";
+$("entryForm").onsubmit=ev=>{ev.preventDefault();const etape=selectedRadio("etape"),site=etape?"":selectedRadio("site"),metier=!etape&&site==="RUNGIS"?selectedRadio("metier"):"",facturation=etape?"NON_RENSEIGNE":(selectedRadio("facturation")||"NON_RENSEIGNE");if(!etape&&!CATEGORIES.includes(site)){alert("Sélectionne le site D1 ou RUNGIS.");return}if(!etape&&site==="RUNGIS"&&!metier){alert("Sélectionne le métier pour RUNGIS.");return}const id=$("entryId").value,old=id?entries.find(x=>x.id===id):null;const typeActivite=etape?"":$("action").value;const e={...(old||{}),id:id||uid(),utilisateur:old?.utilisateur||UTILISATEUR,appareilId:old?.appareilId||APPAREIL_ID,site,metier:etape?"":metier,typeActivite,activite:typeActivite,etape,facturation,categories:site?[site]:[],categorie:site,action:etape||typeActivite,date:$("date").value,time:$("time").value,client:$("client").value.trim(),comment:$("comment").value.trim(),updatedAt:new Date().toISOString()};if(id)entries=entries.map(x=>x.id===id?e:x);else entries.push(e);if(!save())return;const dernierSite=sorted().slice().reverse().find(x=>x.site)?.site||"D1";savePrefs({site:site||prefs().site||dernierSite,metier:metier||prefs().metier||"",action:typeActivite,facturation,client:e.client,comment:e.comment});show("logView");render()};
+$("deleteEntryBtn").onclick=()=>{const id=$("entryId").value;if(!id)return;if(!confirm("Archiver ce pointage ? Il sera conservé, mais exclu des heures et statistiques."))return;const maintenant=new Date().toISOString();entries=entries.map(x=>x.id===id?{...x,statut:"SUP",supprimeLe:maintenant,supprimePar:UTILISATEUR,updatedAt:maintenant}:x);if(!save())return;show("logView");render()};
 $("list").onclick=ev=>{
  const b=ev.target.closest("[data-edit]");
  if(!b)return;
@@ -463,33 +471,37 @@ $("list").onclick=ev=>{
  if(e)openForm(e);
 };
 function filteredEntries(){const mode=$("period").value,now=new Date();let data=sorted();if(mode==="week"){const monday=new Date(now);monday.setHours(0,0,0,0);monday.setDate(monday.getDate()-(monday.getDay()+6)%7);data=data.filter(e=>stamp(e)>=monday)}if(mode==="month")data=data.filter(e=>stamp(e).getFullYear()===now.getFullYear()&&stamp(e).getMonth()===now.getMonth());return data}
-function renderStats(){
- const data=filteredEntries(),clients={},actions={};let pause=0,worked=0;
- const byDate={};data.forEach(e=>(byDate[e.date]??=[]).push(e));
- Object.values(byDate).forEach(day=>dayIntervals(day).forEach(({e,mins})=>{
-  if(e.action==="PAUSE"){pause+=mins;return}worked+=mins;actions[e.action]=(actions[e.action]||0)+mins;
-  const client=e.client?.trim();if(!client)return;
-  if(e.action==="TRAJET"||e.action==="TRAJET_ATELIER"){clients[client]??={trajet:0,chez:0,total:0};clients[client].trajet+=mins;clients[client].total+=mins}
-  else if(["DEPANNAGE","VP","PREPARATION_INSTALLATION"].includes(e.action)){clients[client]??={trajet:0,chez:0,total:0};clients[client].chez+=mins;clients[client].total+=mins}
- }));
- const actHtml=Object.entries(actions).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<div class="statrow"><strong>${esc(labelAction(k))}</strong><span>${fmtMins(v)}</span></div>`).join("");
- const cliHtml=Object.entries(clients).sort((a,b)=>b[1].total-a[1].total).map(([k,v])=>`<div class="statrow"><strong>${esc(k)}</strong><span>Trajet ${fmtMins(v.trajet)} · Client ${fmtMins(v.chez)} · Total ${fmtMins(v.total)}</span></div>`).join("");
- $("stats").innerHTML=`<h3>Temps de travail</h3><div class="statrow"><strong>Temps travaillé (pauses déduites)</strong><span>${fmtMins(worked)}</span></div><div class="statrow"><strong>Pauses déduites</strong><span>${fmtMins(pause)}</span></div><h3>Temps par client</h3>${cliHtml||'<p class="empty">Aucun temps client calculable.</p>'}<h3>Temps par activité</h3>${actHtml||'<p class="empty">Pas encore de durée calculable.</p>'}`;
-}
+function renderStats(){const data=filteredEntries(),actions={},sites={},metiers={};let pause=0,worked=0;const byDate={};data.forEach(e=>(byDate[e.date]??=[]).push(e));Object.values(byDate).forEach(day=>dayIntervals(day).forEach(({e,mins})=>{const st=eventStage(e);if(st==="PAUSE"){pause+=mins;return}const counted=workedMinutes(e,mins);worked+=counted;if(counted){const key=st||eventActivity(e)||"AUTRE";actions[key]=(actions[key]||0)+counted;if(e.site)sites[e.site]=(sites[e.site]||0)+counted;if(e.metier)metiers[e.metier]=(metiers[e.metier]||0)+counted}}));const rows=o=>Object.entries(o).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<div class="statrow"><strong>${esc(labelAction(k)||METIER_LABELS[k]||k)}</strong><span>${fmtMins(v)}</span></div>`).join("");$("stats").innerHTML=`<h3>Temps de travail</h3><div class="statrow"><strong>Temps travaillé (pauses déduites)</strong><span>${fmtMins(worked)}</span></div><div class="statrow"><strong>Pauses déduites</strong><span>${fmtMins(pause)}</span></div><h3>Temps par activité / étape</h3>${rows(actions)||'<p class="empty">Pas encore de durée calculable.</p>'}<h3>Temps par site</h3>${rows(sites)}<h3>Temps par métier</h3>${rows(metiers)||'<p class="empty">Aucun métier renseigné.</p>'}`}
 $("period").onchange=renderStats;
-function openSettings(){show("settingsView");$("actionsConfig").value=userConfig.actions.map(labelAction).join("\n");fillCommentActionSelect();loadCommentEditor()}
+// TODO LIST : stockage séparé des pointages (aucune écriture dans KEY).
+const TODO_KEY="pointage_dibal_todolist_v1";
+function normaliserTodos(valeur){if(!Array.isArray(valeur))return[];return valeur.filter(x=>x&&typeof x==="object"&&!Array.isArray(x)&&typeof x.text==="string"&&x.text.trim()).map(x=>({id:String(x.id||""),text:x.text.trim(),createdAt:String(x.createdAt||""),done:x.done===true,doneAt:x.doneAt?String(x.doneAt):""})).filter(x=>x.id)}
+function nouvelleTodo(texte,maintenant,id){const text=String(texte||"").trim();return text?{id:String(id),text,createdAt:String(maintenant),done:false,doneAt:""}:null}
+function chargerTodos(){try{const brut=localStorage.getItem(TODO_KEY);return brut?normaliserTodos(JSON.parse(brut)):[]}catch(erreur){console.warn("Lecture TODO LIST impossible.",erreur);return[]}}
+let todos=chargerTodos();
+function sauverTodos(){try{const texte=JSON.stringify(todos);localStorage.setItem(TODO_KEY,texte);if(localStorage.getItem(TODO_KEY)!==texte)throw Error("Vérification TODO LIST échouée");return true}catch(erreur){console.warn("Enregistrement TODO LIST impossible.",erreur);alert("Impossible d'enregistrer la TODO LIST sur cet appareil.");return false}}
+function renderTodos(){const actives=todos.filter(x=>!x.done),terminees=todos.filter(x=>x.done);const ligne=x=>`<div class="todoRow"><label class="todoCheck"><input type="checkbox" data-todo-toggle="${esc(x.id)}" ${x.done?"checked":""}><span class="${x.done?"todoDone":""}">${esc(x.text)}</span></label><button type="button" class="todoDelete" data-todo-delete="${esc(x.id)}" aria-label="Supprimer la tâche">×</button></div>`;$("todoActive").innerHTML=actives.map(ligne).join("")||'<p class="empty">Aucune tâche en cours.</p>';$("todoCompleted").innerHTML=terminees.map(ligne).join("")||'<p class="empty">Aucune tâche terminée.</p>';$("todoCount").textContent=actives.length?`${actives.length} tâche${actives.length>1?"s":""} en cours`:"Tout est à jour."}
+function ouvrirTodos(){show("todoView");renderTodos();$("todoInput").focus()}
+$("todoBtn").onclick=ouvrirTodos;
+$("backTodos").onclick=()=>{show("logView");render()};
+$("todoForm").onsubmit=ev=>{ev.preventDefault();const item=nouvelleTodo($("todoInput").value,new Date().toISOString(),uid());if(!item)return;todos.unshift(item);if(!sauverTodos()){todos.shift();return}$("todoInput").value="";renderTodos();$("todoInput").focus()};
+$("todoActive").addEventListener("change",ev=>{const id=ev.target.dataset.todoToggle;if(!id)return;const ancien=todos.find(x=>x.id===id);if(!ancien)return;const avant=ancien.done;ancien.done=ev.target.checked;ancien.doneAt=ancien.done?new Date().toISOString():"";if(!sauverTodos()){ancien.done=avant;ancien.doneAt=avant?ancien.doneAt:""}renderTodos()});
+$("todoCompleted").addEventListener("change",ev=>{const id=ev.target.dataset.todoToggle;if(!id)return;const item=todos.find(x=>x.id===id);if(!item)return;const oldDone=item.done,oldDate=item.doneAt;item.done=ev.target.checked;item.doneAt=item.done?new Date().toISOString():"";if(!sauverTodos()){item.done=oldDone;item.doneAt=oldDate}renderTodos()});
+function supprimerTodoDepuis(ev){const b=ev.target.closest("[data-todo-delete]");if(!b)return;const id=b.dataset.todoDelete,avant=todos;todos=todos.filter(x=>x.id!==id);if(!sauverTodos()){todos=avant;return}renderTodos()}
+$("todoActive").addEventListener("click",supprimerTodoDepuis);$("todoCompleted").addEventListener("click",supprimerTodoDepuis);
+function openSettings(){show("settingsView");$("actionsConfig").value=userConfig.actions.map(labelAction).join("\n");$("metiersConfig").value=(userConfig.metiers||DEFAULT_METIERS).map(m=>METIER_LABELS[m]||m).join("\n");fillCommentActionSelect();loadCommentEditor()}
 function fillCommentActionSelect(){const s=$("commentAction");s.innerHTML=userConfig.actions.map(a=>`<option value="${esc(a)}">${esc(labelAction(a))}</option>`).join("")}
 function loadCommentEditor(){$("commentPhrases").value=(userConfig.comments[$("commentAction").value]||[]).join("\n")}
 $("settingsBtn").onclick=openSettings;$("backSettings").onclick=()=>{show("statsView");renderStats()};$("commentAction").onchange=loadCommentEditor;
-$("saveSettings").onclick=()=>{const labels=[...new Set($("actionsConfig").value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean))];if(!labels.length){alert("Il faut conserver au moins une activité.");return}const labelToCode=Object.fromEntries(Object.entries(DEFAULT_LABELS).map(([k,v])=>[v.toLocaleLowerCase("fr"),k]));const oldComments=userConfig.comments;userConfig.actions=labels.map(v=>labelToCode[v.toLocaleLowerCase("fr")]||v);userConfig.comments={};for(const [a,phrases] of Object.entries(oldComments)){if(userConfig.actions.includes(a))userConfig.comments[a]=phrases}if(!saveConfig()){alert("Impossible d'enregistrer les activités sur cet appareil. Vérifie l'espace disponible.");return}fillActionSelect();fillCommentActionSelect();alert("Liste des activités enregistrée sur cet appareil pour "+UTILISATEUR+".")};
+$("saveSettings").onclick=()=>{const metierLabels=[...new Set($("metiersConfig").value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean))];if(!metierLabels.length){alert("Conserve au moins un métier disponible pour RUNGIS.");return}const metierCodes=Object.fromEntries(Object.entries(METIER_LABELS).map(([k,v])=>[v.toLocaleLowerCase("fr"),k]));userConfig.metiers=metierLabels.map(v=>metierCodes[v.toLocaleLowerCase("fr")]||v.toUpperCase().replace(/\s+/g,"_"));const labels=[...new Set($("actionsConfig").value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean))];if(!labels.length){alert("Il faut conserver au moins une activité.");return}const labelToCode=Object.fromEntries(Object.entries(DEFAULT_LABELS).map(([k,v])=>[v.toLocaleLowerCase("fr"),k]));const oldComments=userConfig.comments;userConfig.actions=labels.map(v=>labelToCode[v.toLocaleLowerCase("fr")]||v);userConfig.comments={...oldComments};if(!saveConfig()){alert("Impossible d'enregistrer les activités sur cet appareil. Vérifie l'espace disponible.");return}fillActionSelect();fillCommentActionSelect();alert("Liste des activités enregistrée sur cet appareil pour "+UTILISATEUR+".")};
 $("saveComments").onclick=()=>{const action=$("commentAction").value;userConfig.comments[action]=[...new Set($("commentPhrases").value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean))];if(!saveConfig()){alert("Impossible d'enregistrer les phrases sur cet appareil. Vérifie l'espace disponible.");return}updateSuggestions();alert("Phrases enregistrées pour "+labelAction(action)+".")};
-function csv(){const cols=["ID_POINTAGE","UTILISATEUR","APPAREIL_ID","DATE","HEURE","CATEGORIE","ACTIVITE","CLIENT","COMMENTAIRE","STATUT","SUPPRIME_LE","SUPPRIME_PAR","MODIFIE_LE"];const lines=[cols,...entries.map(e=>[e.id,e.utilisateur||UTILISATEUR,e.appareilId||APPAREIL_ID,e.date,e.time,(e.categories||[e.categorie||"D1"]).join("|"),labelAction(e.action),e.client,e.comment,isArchived(e)?"SUP":"ACTIF",e.supprimeLe||"",e.supprimePar||"",e.updatedAt])].map(row=>row.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(";"));const blob=new Blob(["\ufeff"+lines.join("\r\n")],{type:"text/csv;charset=utf-8"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="POINTAGES_DIBAL.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+function csv(){const cols=["ID_POINTAGE","UTILISATEUR","APPAREIL_ID","DATE","HEURE","CATEGORIE","ACTIVITE","CLIENT","COMMENTAIRE","STATUT","SUPPRIME_LE","SUPPRIME_PAR","MODIFIE_LE","SITE","METIER","TYPE_ACTIVITE","ETAPE","FACTURATION"];const lines=[cols,...entries.map(e=>[e.id,e.utilisateur||UTILISATEUR,e.appareilId||APPAREIL_ID,e.date,e.time,(eventStage(e)?"":(e.categories||[e.categorie||"D1"]).join("|")),labelAction(e.action),e.client,e.comment,isArchived(e)?"SUP":"ACTIF",e.supprimeLe||"",e.supprimePar||"",e.updatedAt,eventStage(e)?"":(e.site||e.categories?.[0]||""),e.metier||"",e.typeActivite||eventActivity(e),eventStage(e),e.facturation||"NON_RENSEIGNE"])].map(row=>row.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(";"));const blob=new Blob(["\ufeff"+lines.join("\r\n")],{type:"text/csv;charset=utf-8"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="POINTAGES_DIBAL.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 $("exportBtn").onclick=csv;
 // Consultation et restauration des pointages archivés.
 function renderArchives(){
  const archived=sortedArchived();
  $("archiveList").innerHTML=archived.length?archived.map(e=>`<div class="archiveRow">
-  <div><strong>${esc(e.date)} · ${esc(e.time)}</strong><br><span>${esc(labelAction(e.action))} · ${esc(e.client||"Sans client")}</span><br><small>Archivé le ${esc(e.supprimeLe||"date inconnue")} · ${esc(e.supprimePar||e.utilisateur||"")}</small></div>
+  <div><strong>${esc(e.date)} · ${esc(e.time)}</strong><br><span>${esc(eventLabel(e))} · ${esc(e.client||"Sans client")}</span><br><small>Archivé le ${esc(e.supprimeLe||"date inconnue")} · ${esc(e.supprimePar||e.utilisateur||"")}</small></div>
   <button type="button" class="restoreBtn" data-restore="${esc(e.id)}">Restaurer</button>
  </div>`).join(""):'<p class="empty">Aucun pointage archivé.</p>';
 }

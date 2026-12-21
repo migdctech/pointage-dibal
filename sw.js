@@ -1,4 +1,4 @@
-const CACHE = "pointage-dibal-v8";
+const CACHE = "pointage-dibal-v9";
 
 const FICHIERS = [
     "./",
@@ -29,7 +29,7 @@ self.addEventListener("activate", event => {
     );
 });
 
-// Consultation : utiliser le cache V6, puis le réseau si nécessaire.
+// Consultation : utiliser le cache V9, puis le réseau si nécessaire.
 self.addEventListener("fetch", event => {
     const request = event.request;
 

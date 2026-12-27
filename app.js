@@ -1,3 +1,4 @@
+// V9 : conserver strictement la clé V8 pour retrouver les pointages déjà présents sur le téléphone.
 const KEY="pointage_dibal_v2";
 const USER_KEY="pointage_dibal_utilisateur";
 const DEVICE_KEY="pointage_dibal_appareil";
